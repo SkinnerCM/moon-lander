@@ -4,9 +4,14 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Moonlander</title>
+  <meta name="theme-color" content="#05060a">
+  <link rel="icon" href="assets/icon-192.png" type="image/png">
+  <link rel="apple-touch-icon" href="assets/icon-192.png">
   <style>
     html, body {
       margin: 0;
+      height: 100%;
+      overflow: hidden;
       background: #05060a;
       color: #d5d8e0;
       font-family: "Segoe UI", sans-serif;
@@ -14,16 +19,18 @@
     body {
       display: flex;
       flex-direction: column;
-      align-items: center;
-      padding: 12px 12px 28px;
+      box-sizing: border-box;
+      height: 100%;
+      padding: 8px 10px 10px;
     }
     header {
-      width: min(800px, 100%);
+      width: 100%;
+      flex: none;
       display: flex;
       justify-content: space-between;
       align-items: center;
       gap: 12px;
-      margin-bottom: 8px;
+      margin-bottom: 6px;
     }
     h1 {
       font-size: 18px;
@@ -41,31 +48,74 @@
       font: inherit;
     }
     button:hover { border-color: #8aa4ff; }
-    #game { width: min(800px, 100%); }
+    button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
+    button:disabled:hover { border-color: #3d4660; }
+    .actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    #setup-panel {
+      width: 100%;
+      flex: none;
+      margin-bottom: 6px;
+    }
+    #setup-panel[hidden] { display: none; }
+    #setup-panel p {
+      margin: 0 0 8px;
+      color: #9aa3b5;
+      font-size: 14px;
+      line-height: 1.4;
+    }
+    #desktop-tip {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 8px;
+      margin: 0 0 8px;
+    }
+    #desktop-tip[hidden] { display: none; }
+    #desktop-tip p {
+      margin: 0;
+      flex: 1 1 220px;
+      color: #d5d8e0;
+    }
+    #game {
+      width: 100%;
+      flex: 1 1 auto;
+      min-height: 0;
+      overflow: hidden;
+    }
     #game canvas {
       display: block;
       width: 100% !important;
-      height: auto !important;
-    }
-    p {
-      width: min(800px, 100%);
-      margin: 8px 0 0;
-      color: #9aa3b5;
-      font-size: 14px;
-      line-height: 1.45;
+      height: 100% !important;
     }
   </style>
 </head>
 <body>
   <header>
     <h1>Moonlander</h1>
-    <button id="mute-btn" type="button">Start music</button>
+    <div class="actions">
+      <button id="again-btn" type="button" disabled>Play again</button>
+      <button id="mute-btn" type="button">Start music</button>
+    </div>
   </header>
+  <div id="setup-panel">
+    <div id="desktop-tip" hidden>
+      <p id="desktop-tip-text"></p>
+      <button id="desktop-install" type="button" hidden>Add to desktop</button>
+      <button id="desktop-dismiss" type="button">Not now</button>
+    </div>
+    <p>Pick a difficulty. The buttons hide once you launch. Arrow keys thrust. Land gently within 5 m of the pad. Bright hills crash you. Dim hills are scenery. R or Play again returns here. M mutes the music.</p>
+    <div class="actions">
+      <button type="button" data-difficulty="easy">Easy · 8 m/s · 1.5× fuel · 1× score</button>
+      <button type="button" data-difficulty="medium">Medium · 5 m/s · 1.2× fuel · 1.5× score</button>
+      <button type="button" data-difficulty="hard">Hard · 2 m/s · 1× fuel · 2× score</button>
+    </div>
+  </div>
   <div id="game"></div>
-  <p>Hold the arrow keys to thrust (up, left, right). Releasing a key stops that thruster. Land within 10 m of the pad, under 2 m/s. Press M or the button to mute the music.</p>
   <script src="lib/p5.min.js"></script>
-  <script src="lib/p5.sound.min.js"></script>
-  <script src="audio/jazz-track.js"></script>
   <script src="sketch.js"></script>
+  <script src="install.js"></script>
 </body>
 </html>

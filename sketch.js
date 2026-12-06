@@ -9,16 +9,20 @@ let crashed = false;
 let stars = [];
 let clouds = [];
 let thrusterNoise;
-let craters = [];
+let terrain = [];
 let score = null;
 let scoreDetail = null;
+let phase = "menu";
+let difficultyId = null;
+let runFuel = 0;
+let madeBoard = false;
+let flightStartMs = 0;
+let flightSeconds = 0;
+let maxPastPad = 0;
 
-let musicBuffer = null;
-let musicSource = null;
-let musicGain = null;
+let musicEl = null;
 let musicStarted = false;
 let musicMuted = false;
-let jazzLoading = false;
 let inputBound = false;
 
 const heldKeys = new Set();
@@ -28,26 +32,39 @@ const THRUST_ACCEL = 5;
 const SCALE = 2;
 const LANDER_WIDTH = 20;
 const LANDER_HEIGHT = 30;
+const LANDER_GEAR_PX = 5;
+const FOOT_M = LANDER_GEAR_PX / SCALE;
 const INITIAL_FUEL = 3500;
-const MUSIC_GAIN = 0.06;
+const SAFE_PAD_M = 5;
+const TIME_BUDGET = 10000;
+const TIME_PER_SEC = 40;
+const FUEL_POINTS = 4000;
+const SOFT_POINTS = 5000;
+const SOFT_REF_MPS = 10;
+const PAD_POINTS = 4000;
+const OVERSHOOT_PER_M = 25;
+const MUSIC_GAIN = 0.75;
+const THRUSTER_GAIN = 0.20;
+const TERRAIN_SPAN_M = 2200;
+const MIN_FEATURE_GAP_M = 10;
+const LANDING_CRATER_W = 100;
+const SCORE_KEY = "moonlander-top-scores";
+const DIFFICULTIES = {
+  easy: { label: "Easy", speed: 8, fuelScale: 1.5, scoreScale: 1 },
+  medium: { label: "Medium", speed: 5, fuelScale: 1.2, scoreScale: 1.5 },
+  hard: { label: "Hard", speed: 2, fuelScale: 1, scoreScale: 2 }
+};
 
 function setup() {
-  const canvas = createCanvas(800, 600);
+  const canvas = createCanvas(1280, 480);
   canvas.parent("game");
   angleMode(RADIANS);
-
-  landerX = -1000;
-  landerY = 100;
-  velX = 0;
-  velY = 0;
+  pixelDensity(1);
+  placeCraft();
   fuel = INITIAL_FUEL;
-
-  for (let i = 0; i < 100; i++) {
-    stars.push({
-      x: random(width),
-      y: random(height)
-    });
-  }
+  terrain = placeTerrain(() => random());
+  fitCanvas();
+  refillStars();
 
   for (let i = 0; i < 20; i++) {
     const angle = random(TWO_PI);
@@ -59,38 +76,71 @@ function setup() {
     });
   }
 
-  const surfaceWidth = (width * 10) / SCALE;
-  for (let i = 0; i < 50; i++) {
-    const craterWidth = random(20, 150);
-    craters.push({
-      x: random(-surfaceWidth / 2, surfaceWidth / 2),
-      y: random(5, 15),
-      w: craterWidth,
-      h: craterWidth * 0.2
-    });
-  }
-
   initThrusterNoise();
   bindInput();
-  loadJazz();
+  refreshSetupPanel();
+  tryStartMusic();
+}
+
+function placeCraft() {
+  landerX = -1000;
+  landerY = 100;
+  velX = 0;
+  velY = 0;
+  landed = false;
+  crashed = false;
+  score = null;
+  scoreDetail = null;
+  thrustUp = false;
+  thrustLeft = false;
+  thrustRight = false;
+  heldKeys.clear();
+  flightSeconds = 0;
+  maxPastPad = 0;
+}
+
+function windowResized() {
+  fitCanvas();
+}
+
+function fitCanvas() {
+  const game = document.getElementById("game");
+  if (!game) return;
+  const w = Math.floor(game.clientWidth);
+  const h = Math.floor(game.clientHeight);
+  if (w < 200 || h < 160) return;
+  if (Math.abs(w - width) <= 1 && Math.abs(h - height) <= 1) return;
+  resizeCanvas(w, h);
+  refillStars();
+}
+
+function refillStars() {
+  const target = Math.max(40, Math.round((width * height) / 4800));
+  if (stars.length > target) stars.length = target;
+  while (stars.length < target) {
+    stars.push({ x: random(width), y: random(height) });
+  }
+  for (let i = 0; i < stars.length; i++) {
+    if (stars[i].x > width || stars[i].y > height) {
+      stars[i].x = random(width);
+      stars[i].y = random(height);
+    }
+  }
 }
 
 function draw() {
+  fitCanvas();
   background(0);
   drawStars();
   drawEarth();
   updateInput();
 
-  if (!landed && !crashed) {
-    updatePhysics();
-  }
+  if (phase === "flying") updatePhysics();
 
   if (thrusterNoise) {
-    if ((thrustUp || thrustLeft || thrustRight) && fuel > 0) {
-      thrusterNoise.amp(0.1, 0.1);
-    } else {
-      thrusterNoise.amp(0, 0.1);
-    }
+    const thrusting = phase === "flying" &&
+      (thrustUp || thrustLeft || thrustRight) && fuel > 0;
+    thrusterNoise.amp(thrusting ? THRUSTER_GAIN : 0, 0.02);
   }
 
   push();
@@ -100,7 +150,10 @@ function draw() {
   pop();
 
   drawCockpit();
-  checkLanding();
+  if (phase === "flying") checkLanding();
+  if (phase !== "flying") drawScoreboard();
+  refreshSetupPanel();
+  refreshAgainButton();
 }
 
 function drawStars() {
@@ -217,34 +270,211 @@ function updatePhysics() {
   }
   landerX += velX * 0.016;
   landerY += velY * 0.016;
+  if (landerX > maxPastPad) maxPastPad = landerX;
 }
 
 function drawMoonSurface() {
-  fill(150);
-  noStroke();
-  const surfaceWidth = (width * 10) / SCALE;
-  rect(landerX - surfaceWidth / 2, 0, surfaceWidth, 50);
-
-  for (let crater of craters) {
-    drawCraterBowl(crater.x * SCALE, crater.w, crater.h);
+  for (let feature of terrain) {
+    if (feature.kind === "mound" && !feature.solid) drawDistantMound(feature);
   }
 
-  drawCraterBowl(0, 100, 20);
+  // The gray surface follows the view. Craters and hills stay where they
+  // were placed, but the moon itself has no edge.
+  fill(150);
+  noStroke();
+  const groundLeft = landerX * SCALE - width;
+  rect(groundLeft, 0, width * 2, 80);
+
+  for (let feature of terrain) {
+    if (feature.kind === "crater") {
+      drawCraterBowl(feature.x * SCALE, feature.w, feature.h);
+    }
+  }
+
+  for (let feature of terrain) {
+    if (feature.kind === "mound" && feature.solid) drawMound(feature);
+  }
+
   fill(186);
   rect(-10, 0, 20, 5);
 }
 
-// Side-view bowl: p5 arc angles run clockwise, so 0..PI is the lower half.
-// The center sits on the surface (y = 0) and the cavity hangs into the ground.
-function drawCraterBowl(cx, w, depth) {
-  if (w < 4 || depth < 2) return;
+// Occupied features stay at least MIN_FEATURE_GAP_M apart, edge to edge,
+// including the landing crater. Mound blend stays away from a pure
+// semicircle (1) and a pure triangle (0).
+function placeTerrain(rng) {
+  const occupied = [{ x: 0, halfM: (LANDING_CRATER_W / 2) / SCALE }];
+  const placed = [];
+
+  function fits(x, halfM) {
+    for (let i = 0; i < occupied.length; i++) {
+      const other = occupied[i];
+      if (Math.abs(other.x - x) < other.halfM + halfM + MIN_FEATURE_GAP_M) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  function tryAdd(make) {
+    for (let n = 0; n < 80; n++) {
+      const feature = make();
+      if (Math.abs(feature.x) + feature.halfM > TERRAIN_SPAN_M - 30) continue;
+      if (!fits(feature.x, feature.halfM)) continue;
+      occupied.push({ x: feature.x, halfM: feature.halfM });
+      placed.push(feature);
+      return;
+    }
+  }
+
+  for (let i = 0; i < 36; i++) {
+    tryAdd(() => {
+      const w = 36 + rng() * 130;
+      const h = Math.max(12, Math.min(26, w * (0.14 + rng() * 0.1)));
+      const halfM = w / 2 / SCALE;
+      const x = (rng() * 2 - 1) * (TERRAIN_SPAN_M - 80);
+      return { kind: "crater", x, w, h, halfM };
+    });
+  }
+
+  for (let i = 0; i < 22; i++) {
+    const solid = i % 2 === 0;
+    tryAdd(() => {
+      const w = 46 + rng() * 130;
+      const h = Math.min(64, w * (0.32 + rng() * 0.34));
+      const halfM = w / 2 / SCALE;
+      const x = (rng() * 2 - 1) * (TERRAIN_SPAN_M - 80);
+      return {
+        kind: "mound",
+        x,
+        w,
+        h,
+        halfM,
+        solid,
+        blend: 0.22 + rng() * 0.56,
+        peak: 0.3 + rng() * 0.4,
+        lit: solid ? 176 + Math.floor(rng() * 36) : 96
+      };
+    });
+  }
+
+  return placed;
+}
+
+function moundHeightAt(feature, u) {
+  const peak = feature.peak;
+  const tri = u <= peak ? u / peak : (1 - u) / (1 - peak);
+  const nx = u * 2 - 1;
+  const semi = Math.sqrt(Math.max(0, 1 - nx * nx));
+  return (tri * (1 - feature.blend) + semi * feature.blend) * feature.h;
+}
+
+function drawDistantMound(feature) {
+  const left = feature.x * SCALE - feature.w / 2;
+  const bury = 6;
+  const steps = 14;
   noStroke();
-  fill(102);
-  arc(cx, 0, w, depth * 2, 0, PI, CHORD);
-  fill(64);
-  arc(cx, 0, w * 0.68, depth * 1.3, 0, PI, CHORD);
+  fill(72, 78, 90);
+  beginShape();
+  vertex(left, bury);
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    vertex(left + feature.w * u, bury - moundHeightAt(feature, u) * 0.72);
+  }
+  endShape(CLOSE);
+}
+
+function drawMound(feature) {
+  const left = feature.x * SCALE - feature.w / 2;
+  const steps = 18;
+  stroke(70);
+  strokeWeight(1.25);
+  fill(feature.lit);
+  beginShape();
+  vertex(left, 0);
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    vertex(left + feature.w * u, -moundHeightAt(feature, u));
+  }
+  endShape(CLOSE);
+
+  noStroke();
+  fill(255, 255, 255, 30);
+  beginShape();
+  vertex(left, 0);
+  const litUntil = Math.max(0.2, feature.peak - 0.08);
+  for (let i = 0; i <= steps; i++) {
+    const u = litUntil * (i / steps);
+    vertex(left + feature.w * u, -moundHeightAt(feature, u));
+  }
+  vertex(left + feature.w * litUntil, 0);
+  endShape(CLOSE);
+
+  fill(0, 0, 0, 48);
+  const shadeFrom = Math.max(feature.peak, 0.55);
+  beginShape();
+  vertex(left + feature.w * shadeFrom, 0);
+  for (let i = 0; i <= steps; i++) {
+    const u = shadeFrom + (1 - shadeFrom) * (i / steps);
+    vertex(left + feature.w * u, -moundHeightAt(feature, u));
+  }
+  vertex(left + feature.w, 0);
+  endShape(CLOSE);
+}
+
+// Side view of a crater: the rim rises into the sky and the mouth is a
+// black gap in the horizon, not a gray circle painted inside the ground.
+function drawCraterBowl(cx, w, depth) {
+  if (w < 8 || depth < 3) return;
+  const rimH = Math.max(4, Math.min(12, depth * 0.55));
+  const rimW = Math.max(6, w * 0.16);
+  const left = cx - w / 2;
+  const right = cx + w / 2;
+  const mouthL = left + rimW;
+  const mouthR = right - rimW;
+  const mouthW = Math.max(4, mouthR - mouthL);
+  const steps = 12;
+
+  noStroke();
+  fill(196);
+  beginShape();
+  vertex(left, 0);
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    vertex(left + rimW * u, -rimH * Math.sin(u * Math.PI));
+  }
+  vertex(mouthL, 0);
+  endShape(CLOSE);
+  fill(132);
+  beginShape();
+  vertex(mouthR, 0);
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    vertex(mouthR + rimW * u, -rimH * 0.82 * Math.sin(u * Math.PI));
+  }
+  vertex(right, 0);
+  endShape(CLOSE);
+
+  fill(0);
+  beginShape();
+  vertex(mouthL, 0);
+  for (let i = 0; i <= steps; i++) {
+    const u = i / steps;
+    const nx = u * 2 - 1;
+    vertex(mouthL + mouthW * u, depth * (1 - nx * nx));
+  }
+  endShape(CLOSE);
+
   fill(42);
-  arc(cx, depth * 0.42, w * 0.24, depth * 0.7, 0, PI, CHORD);
+  beginShape();
+  vertex(mouthL, 0);
+  for (let i = 0; i <= 6; i++) {
+    const u = (i / 6) * 0.34;
+    const nx = u * 2 - 1;
+    vertex(mouthL + mouthW * u + 2, depth * (1 - nx * nx) * 0.88);
+  }
+  vertex(mouthL + mouthW * 0.12, 0);
+  endShape(CLOSE);
 }
 
 function drawLander() {
@@ -277,8 +507,8 @@ function drawLander() {
 
   stroke(150);
   strokeWeight(2);
-  line(-LANDER_WIDTH / 2 + 2, 0, -LANDER_WIDTH / 2 - 5, 5);
-  line(LANDER_WIDTH / 2 - 2, 0, LANDER_WIDTH / 2 + 5, 5);
+  line(-LANDER_WIDTH / 2 + 2, 0, -LANDER_WIDTH / 2 - 5, LANDER_GEAR_PX);
+  line(LANDER_WIDTH / 2 - 2, 0, LANDER_WIDTH / 2 + 5, LANDER_GEAR_PX);
 
   noStroke();
   fill(0, 191, 255);
@@ -307,61 +537,176 @@ function drawLander() {
 }
 
 function drawCockpit() {
+  const roundOver = landed || crashed;
+  const detail = roundOver ? scoreDetail : null;
+  const showVy = detail ? detail.vy : velY;
+  const showVx = detail ? detail.vx : velX;
   fill(0, 100);
   noStroke();
-  rect(0, 0, width, 100);
+  rect(0, 0, width, roundOver ? 118 : 100);
 
   fill(255);
   textSize(16);
-  text(`Altitude: ${max(0, round(landerY))} m`, 10, 20);
+  text(`Altitude: ${max(0, round(landerY - FOOT_M))} m`, 10, 20);
   text(`Fuel: ${max(0, round(fuel))} units`, 10, 40);
-  text(`Vert Speed: ${round(velY * 10) / 10} m/s`, 10, 60);
-  text(`Horiz Speed: ${round(velX * 10) / 10} m/s`, 10, 80);
-  text(`Dist to Pad: ${round(abs(landerX))} m`, 200, 20);
+  text(`${detail ? "Impact vert" : "Vert Speed"}: ${round(showVy * 10) / 10} m/s`, 10, 60);
+  text(`${detail ? "Impact horiz" : "Horiz Speed"}: ${round(showVx * 10) / 10} m/s`, 10, 80);
+  text(`Dist to Pad: ${round(abs(detail ? detail.xMeters : landerX))} m / ${SAFE_PAD_M}`, 200, 20);
+  text(`Time: ${shownFlightSeconds().toFixed(1)} s`, 480, 20);
 
+  textAlign(RIGHT);
   if (landed) {
-    text("LANDED SUCCESSFULLY!", 430, 24);
+    text("LANDED SUCCESSFULLY!", width - 16, 24);
   } else if (crashed) {
-    text("CRASHED!", 430, 24);
+    text("CRASHED: " + crashReason(detail), width - 16, 24);
   }
+  if (detail) text("Score: " + score, width - 16, 48);
+  if (madeBoard) text("Saved to the top 10", width - 16, 72);
+  textAlign(LEFT);
 
-  if ((landed || crashed) && scoreDetail) {
-    text("Score: " + score, 430, 48);
+  if (detail) {
     textSize(13);
-    text(
-      scoreDetail.landingSpeed.toFixed(1) + " m/s   fuel x" +
-        scoreDetail.fuelMultiplier.toFixed(1) + "   overshoot -" +
-        Math.round(scoreDetail.penalty),
-      430,
-      74
-    );
+    text("Press R or Play again", 10, 112);
+    text(landingDetailLine(detail), 220, 112);
   }
 }
 
-function computeLandingScore(vx, vy, fuelLeft, xMeters) {
+function returnToMenu() {
+  phase = "menu";
+  difficultyId = null;
+  madeBoard = false;
+  placeCraft();
+  fuel = INITIAL_FUEL;
+  if (thrusterNoise) thrusterNoise.amp(0, 0.05);
+  refreshSetupPanel();
+  refreshAgainButton();
+}
+
+function startRun(id) {
+  const chosen = DIFFICULTIES[id];
+  if (!chosen) return;
+  difficultyId = id;
+  runFuel = Math.round(INITIAL_FUEL * chosen.fuelScale);
+  madeBoard = false;
+  placeCraft();
+  fuel = runFuel;
+  flightStartMs = performance.now();
+  phase = "flying";
+  pokeAudio();
+  refreshSetupPanel();
+  refreshAgainButton();
+}
+
+function shownFlightSeconds() {
+  if (phase === "flying") return (performance.now() - flightStartMs) / 1000;
+  return flightSeconds;
+}
+
+function computeLandingScore(vx, vy, fuelLeft, xMeters, elapsedSec, passedPadM, tankSize) {
   const landingSpeed = Math.hypot(vx, vy);
-  const base = landingSpeed * 500;
-  const fuelMultiplier = 1 + 4 * (Math.max(0, fuelLeft) / INITIAL_FUEL);
-  const overshootM = Math.abs(xMeters);
-  const penalty = overshootM * 25;
-  const total = Math.max(0, Math.round(base * fuelMultiplier - penalty));
-  return { score: total, landingSpeed, base, fuelMultiplier, overshootM, penalty };
+  const seconds = Math.max(0, elapsedSec);
+  const timePoints = Math.max(0, Math.round(TIME_BUDGET - seconds * TIME_PER_SEC));
+  const tank = tankSize > 0 ? tankSize : INITIAL_FUEL;
+  const fuelPoints = Math.round(FUEL_POINTS * (Math.max(0, fuelLeft) / tank));
+  const softness = Math.max(0, 1 - Math.min(landingSpeed, SOFT_REF_MPS) / SOFT_REF_MPS);
+  const softPoints = Math.round(SOFT_POINTS * softness);
+  const padM = Math.abs(xMeters);
+  const padCloseness = Math.max(0, 1 - Math.min(padM, SAFE_PAD_M) / SAFE_PAD_M);
+  const padPoints = Math.round(PAD_POINTS * padCloseness);
+  const overshootM = Math.max(0, passedPadM);
+  const penalty = Math.round(overshootM * OVERSHOOT_PER_M);
+  const base = Math.max(0, timePoints + fuelPoints + softPoints + padPoints - penalty);
+  const chosen = difficultyId ? DIFFICULTIES[difficultyId] : null;
+  const scoreScale = chosen ? chosen.scoreScale : 1;
+  const total = Math.round(base * scoreScale);
+  return {
+    score: total, scoreScale, landingSpeed, timePoints, fuelPoints, softPoints, padPoints,
+    penalty, overshootM, seconds, vx, vy, xMeters
+  };
+}
+
+function landingDetailLine(detail) {
+  return (
+    detail.seconds.toFixed(1) + " s (" + detail.timePoints + ")" +
+    "   fuel " + detail.fuelPoints +
+    "   soft " + detail.softPoints +
+    "   pad " + Math.round(Math.abs(detail.xMeters)) + " m (" + detail.padPoints + ")" +
+    "   passed pad " + Math.round(detail.overshootM) + " m (-" + detail.penalty + ")" +
+    "   ×" + detail.scoreScale
+  );
+}
+
+function speedLimit() {
+  return difficultyId ? DIFFICULTIES[difficultyId].speed : DIFFICULTIES.hard.speed;
+}
+
+function moundMetersAt(feature, xMeters) {
+  if (!feature.solid) return 0;
+  const span = feature.halfM * 2;
+  if (span <= 0) return 0;
+  const u = (xMeters - (feature.x - feature.halfM)) / span;
+  if (u < 0 || u > 1) return 0;
+  return moundHeightAt(feature, u) / SCALE;
+}
+
+function terrainHeightAt(xMeters, features) {
+  const list = features || terrain;
+  let height = 0;
+  for (let i = 0; i < list.length; i++) {
+    const feature = list[i];
+    if (feature.kind !== "mound") continue;
+    const meters = moundMetersAt(feature, xMeters);
+    if (meters > height) height = meters;
+  }
+  return height;
+}
+
+function groundUnderShip() {
+  const half = LANDER_WIDTH / 2 / SCALE;
+  let height = 0;
+  for (let i = -2; i <= 2; i++) {
+    height = Math.max(height, terrainHeightAt(landerX + half * (i / 2)));
+  }
+  return height;
+}
+
+function crashReason(detail) {
+  if (!detail) return "too fast or off the pad";
+  if (detail.hitMountain) return "hit a mountain";
+  const limit = speedLimit();
+  const tooFast = Math.abs(detail.vy) > limit || Math.abs(detail.vx) > limit;
+  const tooFar = Math.abs(detail.xMeters) > SAFE_PAD_M;
+  if (tooFast && tooFar) return "too fast, off the pad";
+  if (tooFast) return "too fast (limit " + limit + " m/s)";
+  if (tooFar) return "off the pad (limit " + SAFE_PAD_M + " m)";
+  return "too fast or off the pad";
 }
 
 function checkLanding() {
-  if (landerY > 0) return;
+  // Feet reach whatever is under the ship: flat ground, or a solid hill.
+  // Distant hills are not in that height, so the ship flies through them.
+  const ground = groundUnderShip();
+  if (landerY - FOOT_M > ground) return;
   if (!landed && !crashed) {
-    scoreDetail = computeLandingScore(velX, velY, fuel, landerX);
+    flightSeconds = (performance.now() - flightStartMs) / 1000;
+    scoreDetail = computeLandingScore(
+      velX, velY, fuel, landerX, flightSeconds, maxPastPad, runFuel
+    );
+    scoreDetail.hitMountain = ground > 0.25;
     score = scoreDetail.score;
-    if (abs(landerX) < 10 && abs(velY) < 2 && abs(velX) < 2) {
+    const limit = speedLimit();
+    if (!scoreDetail.hitMountain &&
+        abs(landerX) <= SAFE_PAD_M && abs(velY) <= limit && abs(velX) <= limit) {
       landed = true;
+      madeBoard = rememberScore(scoreDetail);
     } else {
       crashed = true;
     }
+    phase = "over";
   }
   velX = 0;
   velY = 0;
-  landerY = 0;
+  landerY = ground + FOOT_M;
 }
 
 // keyIsDown can stay true if a keyup is lost after a long hold. The native
@@ -383,6 +728,15 @@ function bindInput() {
   });
   const muteBtn = document.getElementById("mute-btn");
   if (muteBtn) muteBtn.addEventListener("click", onMuteButton);
+  const againBtn = document.getElementById("again-btn");
+  if (againBtn) {
+    againBtn.addEventListener("click", () => {
+      if (phase === "over") returnToMenu();
+    });
+  }
+  document.querySelectorAll("[data-difficulty]").forEach((btn) => {
+    btn.addEventListener("click", () => startRun(btn.dataset.difficulty));
+  });
   const game = document.getElementById("game");
   if (game) game.addEventListener("pointerdown", pokeAudio);
 }
@@ -390,6 +744,10 @@ function bindInput() {
 function onPhysKeyDown(e) {
   if (e.code === "ArrowUp" || e.code === "ArrowLeft" || e.code === "ArrowRight") {
     heldKeys.add(e.code);
+    e.preventDefault();
+  }
+  if (e.code === "KeyR" && !e.repeat && phase === "over") {
+    returnToMenu();
     e.preventDefault();
   }
   if (e.code === "KeyM" && !e.repeat) {
@@ -406,74 +764,98 @@ function clearHeldKeys() {
   heldKeys.clear();
 }
 
+let audioCtx = null;
+
+function getAudioContext() {
+  if (!audioCtx) {
+    const Ctx = window.AudioContext || window.webkitAudioContext;
+    audioCtx = new Ctx();
+  }
+  return audioCtx;
+}
+
+function resumeAudio() {
+  try {
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") {
+      const pending = ctx.resume();
+      if (pending && pending.catch) pending.catch(() => {});
+    }
+  } catch (err) {
+    return;
+  }
+}
+
 function initThrusterNoise() {
   if (thrusterNoise) return;
   try {
-    thrusterNoise = new p5.Noise();
-    thrusterNoise.setType("white");
-    thrusterNoise.amp(0);
-    thrusterNoise.start();
+    const ctx = getAudioContext();
+    // One long buffer, same noise on both channels. A short loop, or a mono
+    // buffer upmixed by the device, comes back as a slap echo.
+    const length = ctx.sampleRate * 12;
+    const buffer = ctx.createBuffer(2, length, ctx.sampleRate);
+    const left = buffer.getChannelData(0);
+    const right = buffer.getChannelData(1);
+    for (let i = 0; i < length; i++) {
+      left[i] = Math.random() * 2 - 1;
+      right[i] = left[i];
+    }
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.value = 0;
+    source.connect(gain);
+    gain.connect(ctx.destination);
+    source.start();
+    let sounding = false;
+    thrusterNoise = {
+      source,
+      amp(value, ramp) {
+        const next = value > 0;
+        if (next === sounding) return;
+        sounding = next;
+        const now = ctx.currentTime;
+        const dur = typeof ramp === "number" ? ramp : 0.02;
+        gain.gain.cancelScheduledValues(now);
+        gain.gain.setValueAtTime(gain.gain.value, now);
+        gain.gain.linearRampToValueAtTime(next ? value : 0, now + dur);
+      }
+    };
   } catch (err) {
     thrusterNoise = null;
   }
 }
 
-function loadJazz() {
-  const b64 = window.MOONLANDER_JAZZ_WAV_B64;
-  if (!b64 || musicBuffer || jazzLoading) return;
-  jazzLoading = true;
-  try {
-    const binary = atob(b64);
-    const bytes = new Uint8Array(binary.length);
-    for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
-    const ctx = getAudioContext();
-    ctx.decodeAudioData(bytes.buffer.slice(0), (buf) => {
-      musicBuffer = buf;
-      tryStartMusic();
-    }, () => {
-      jazzLoading = false;
-      const btn = document.getElementById("mute-btn");
-      if (btn) btn.textContent = "Music unavailable";
-    });
-  } catch (err) {
-    jazzLoading = false;
-  }
+function ensureMusic() {
+  if (musicEl) return musicEl;
+  musicEl = new Audio("audio/moon_lander.wav");
+  musicEl.loop = true;
+  musicEl.preload = "auto";
+  musicEl.volume = MUSIC_GAIN;
+  return musicEl;
 }
 
 function tryStartMusic() {
-  if (musicStarted || musicMuted || !musicBuffer) return;
-  const ctx = getAudioContext();
-  const start = () => {
-    if (musicStarted || musicMuted || !musicBuffer) return;
-    if (ctx.state === "suspended") return;
-    musicGain = ctx.createGain();
-    musicGain.gain.value = MUSIC_GAIN;
-    musicGain.connect(ctx.destination);
-    musicSource = ctx.createBufferSource();
-    musicSource.buffer = musicBuffer;
-    musicSource.loop = true;
-    musicSource.connect(musicGain);
-    musicSource.start();
-    musicStarted = true;
-    refreshMuteButton();
-  };
-  if (ctx.state === "suspended") {
-    const pending = ctx.resume();
-    if (pending && pending.then) pending.then(start).catch(() => {});
+  if (musicStarted || musicMuted) return;
+  const el = ensureMusic();
+  el.muted = false;
+  el.volume = MUSIC_GAIN;
+  const pending = el.play();
+  if (pending && pending.then) {
+    pending.then(() => {
+      musicStarted = true;
+      refreshMuteButton();
+    }).catch(() => {});
     return;
   }
-  start();
+  musicStarted = true;
+  refreshMuteButton();
 }
 
 function pokeAudio() {
+  resumeAudio();
   initThrusterNoise();
-  loadJazz();
-  try {
-    const ctx = getAudioContext();
-    if (ctx.state === "suspended") ctx.resume();
-  } catch (err) {
-    return;
-  }
   tryStartMusic();
 }
 
@@ -482,14 +864,92 @@ function onMuteButton() {
   pokeAudio();
   if (!wasStarted) {
     musicMuted = false;
-    if (musicGain) musicGain.gain.value = MUSIC_GAIN;
+    if (musicEl) {
+      musicEl.muted = false;
+      musicEl.volume = MUSIC_GAIN;
+    }
     tryStartMusic();
     refreshMuteButton();
     return;
   }
   musicMuted = !musicMuted;
-  if (musicGain) musicGain.gain.value = musicMuted ? 0 : MUSIC_GAIN;
+  if (musicEl) {
+    musicEl.muted = musicMuted;
+    musicEl.volume = musicMuted ? 0 : MUSIC_GAIN;
+  }
   refreshMuteButton();
+}
+
+function rankScores(rows, entry) {
+  const next = rows.concat(entry);
+  next.sort((a, b) => b.score - a.score || (b.when || 0) - (a.when || 0));
+  return next.slice(0, 10);
+}
+
+function loadScores() {
+  try {
+    const raw = localStorage.getItem(SCORE_KEY);
+    const parsed = raw ? JSON.parse(raw) : [];
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter((row) => row && typeof row.score === "number").slice(0, 10);
+  } catch (err) {
+    return [];
+  }
+}
+
+function rememberScore(detail) {
+  const entry = {
+    score: detail.score,
+    difficulty: DIFFICULTIES[difficultyId].label,
+    speed: detail.landingSpeed,
+    seconds: detail.seconds,
+    when: Date.now()
+  };
+  const kept = rankScores(loadScores(), entry);
+  const saved = kept.some((row) => row.when === entry.when);
+  try {
+    localStorage.setItem(SCORE_KEY, JSON.stringify(kept));
+  } catch (err) {
+    return false;
+  }
+  return saved;
+}
+
+function drawScoreboard() {
+  const rows = loadScores();
+  fill(255);
+  noStroke();
+  textAlign(LEFT);
+  textSize(16);
+  text("Best landings", 16, 150);
+  textSize(14);
+  if (!rows.length) {
+    text("No successful landings yet.", 16, 172);
+    return;
+  }
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const speed = Number(row.speed);
+    const secs = Number(row.seconds);
+    text(
+      (i + 1) + ".  " + row.score + "   " + row.difficulty + "   " +
+        (Number.isFinite(secs) ? secs.toFixed(0) + " s   " : "") +
+        (Number.isFinite(speed) ? speed.toFixed(1) : "?") + " m/s",
+      16,
+      174 + i * 18
+    );
+  }
+}
+
+function refreshSetupPanel() {
+  const panel = document.getElementById("setup-panel");
+  if (panel) panel.hidden = phase !== "menu";
+}
+
+function refreshAgainButton() {
+  const btn = document.getElementById("again-btn");
+  if (!btn) return;
+  btn.disabled = phase !== "over";
 }
 
 function refreshMuteButton() {
