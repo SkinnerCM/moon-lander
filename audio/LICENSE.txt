@@ -1,4 +1,4 @@
-coffee-shop-jazz.wav
+audio/unused/coffee-shop-jazz.wav
 
 Original music written for the Moonlander game.
 Dedicated to the public domain under CC0 1.0 Universal.
@@ -6,3 +6,19 @@ https://creativecommons.org/publicdomain/zero/1.0/
 
 You may copy, play, and share this recording with the game.
 No royalties and no attribution are required.
+
+This dedication covers audio/unused/coffee-shop-jazz.wav only.
+
+moon_lander.wav
+
+Only the first two tracks from:
+https://www.youtube.com/watch?v=DGTFqaQh26w
+Jazz music ROYALTY FREE Background Cafe Music, by Unwind Station - No Copyright Music.
+
+Those YouTube Audio Library tracks are:
+- Peacefully — E's Jammy Jams (0:00–2:59)
+- Et Voila — Chris Haugen (2:59–4:16)
+Audio Library: https://www.youtube.com/audiolibrary/music
+
+The channel says creators may use the music and asks for a shout-out to the artists.
+This recording is not in the public domain and is not covered by the CC0 dedication above.
