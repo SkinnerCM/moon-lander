@@ -1,10 +1,10 @@
 #!/bin/bash
 # Places a Moonlander alias on the Desktop. The alias opens index.html.
 set -euo pipefail
-DIR="$(cd "$(dirname "$0")" && pwd)"
+DIR="$(cd "$(dirname "$0")/.." && pwd)"
 DESKTOP="$HOME/Desktop"
 mkdir -p "$DESKTOP"
-osascript - "$DIR/index.html" "$DESKTOP" <<'EOF'
+if osascript - "$DIR/index.html" "$DESKTOP" <<'EOF'
 on run argv
   set gamePath to item 1 of argv
   set deskPath to item 2 of argv
@@ -18,4 +18,9 @@ on run argv
   end tell
 end run
 EOF
-echo "A Moonlander icon is now on your desktop. Double-click it to play."
+then
+  echo "A Moonlander icon is now on your desktop."
+else
+  echo "Could not create the desktop icon. Opening the game anyway."
+fi
+open "$DIR/index.html"
