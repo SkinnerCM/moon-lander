@@ -4,7 +4,7 @@
 
 A lunar-lander game in the browser, designed by Colin M. Skinner, PhD and Grok Build. Nothing to install.
 
-[![Download Moonlander](https://img.shields.io/static/v1?label=&message=Download%20Moonlander&color=2ea44f&style=for-the-badge)](https://github.com/SkinnerCM/moon_lander/archive/refs/heads/main.zip)
+[![Download Moonlander](https://img.shields.io/static/v1?label=&message=Download%20Moonlander&color=2ea44f&style=for-the-badge)](https://github.com/SkinnerCM/moon-lander/archive/refs/heads/main.zip)
 
 ## Start
 
