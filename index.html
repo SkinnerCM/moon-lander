@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Moonlander</title>
+  <style>
+    html, body {
+      margin: 0;
+      background: #05060a;
+      color: #d5d8e0;
+      font-family: "Segoe UI", sans-serif;
+    }
+    body {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 12px 12px 28px;
+    }
+    header {
+      width: min(800px, 100%);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 12px;
+      margin-bottom: 8px;
+    }
+    h1 {
+      font-size: 18px;
+      font-weight: 600;
+      margin: 0;
+      letter-spacing: 0.04em;
+    }
+    button {
+      background: #1a1e2a;
+      color: #e8eaf0;
+      border: 1px solid #3d4660;
+      border-radius: 6px;
+      padding: 6px 12px;
+      cursor: pointer;
+      font: inherit;
+    }
+    button:hover { border-color: #8aa4ff; }
+    #game { width: min(800px, 100%); }
+    #game canvas {
+      display: block;
+      width: 100% !important;
+      height: auto !important;
+    }
+    p {
+      width: min(800px, 100%);
+      margin: 8px 0 0;
+      color: #9aa3b5;
+      font-size: 14px;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Moonlander</h1>
+    <button id="mute-btn" type="button">Start music</button>
+  </header>
+  <div id="game"></div>
+  <p>Hold the arrow keys to thrust (up, left, right). Releasing a key stops that thruster. Land within 10 m of the pad, under 2 m/s. Press M or the button to mute the music.</p>
+  <script src="lib/p5.min.js"></script>
+  <script src="lib/p5.sound.min.js"></script>
+  <script src="audio/jazz-track.js"></script>
+  <script src="sketch.js"></script>
+</body>
+</html>
