@@ -1,0 +1,317 @@
+Create a p5.js interactive lunar lander game with the following specifications: The spacecraft starts 1000 meters left of the landing site and 100 meters above the Moon’s surface, with 3500 fuel units. Implement physics with Moon gravity (1.62 m/s²), no drag, and thruster acceleration of 5 m/s² for upward, left, and right thrusts (controlled by up, left, and right arrow keys), allowing combined horizontal and vertical thrusts. Use a 2:1 pixel-to-meter scale. The lander is a 20x30 pixel rectangle with visible orange thruster flames when active (bottom for up, left side for right thrust, right side for left thrust), landing legs, a blue circular window, and a white SpaceX logo (curved 'X' shape). The Moon’s surface is a continuous gray rectangle (10x canvas width) with 50 randomly distributed craters (20–150px wide, max 1.5x the landing site crater’s 100px width) and a fixed landing site crater at (0, 10) with a landing pad. The background includes static white stars and a realistic Earth (mostly blue with green landmasses for North America, Africa, and Australia, random white clouds, and a fading blue atmospheric glow), all clipped to a 100px circle. Add a cockpit display showing altitude, fuel, vertical/horizontal speed, and distance to the landing site, with 'LANDED SUCCESSFULLY!' or 'CRASHED!' messages. Include white noise (volume 0.1, 0.1s fade) using p5.sound, playing only when thrusters are active and fuel remains. Successful landing requires being within 10m of the pad with speeds below 2 m/s. Provide the complete code, including p5.sound library setup instructions for the p5.js web editor.
+
+
+
+
+
+let landerX, landerY;           // Lander position (meters)
+let velX, velY;                 // Velocity (m/s)
+let fuel = 3500;                // Increased fuel units (was 2000)
+let thrustUp = false;           // Thrust states
+let thrustLeft = false;
+let thrustRight = false;
+let landed = false;
+let crashed = false;
+let stars = [];                 // Array to store star positions
+let clouds = [];                // Array for random cloud positions
+let thrusterNoise;              // Noise generator
+let craters = [];               // Array for random craters
+
+const GRAVITY = 1.62;           // Moon gravity (m/s²)
+const THRUST_ACCEL = 5;         // Thrust acceleration (m/s²)
+const SCALE = 2;                // Pixels per meter
+const LANDER_WIDTH = 20;
+const LANDER_HEIGHT = 30;
+
+function setup() {
+  createCanvas(800, 600);
+  
+  // Initial conditions (1000m from landing site, 100m altitude)
+  landerX = -1000;             // 1000m left of landing site (was -500)
+  landerY = 100;               // 100m above surface
+  velX = 0;
+  velY = 0;
+  
+  // Create static star field
+  for (let i = 0; i < 100; i++) {
+    stars.push({
+      x: random(width),
+      y: random(height)
+    });
+  }
+  
+  // Create random clouds within Earth's radius
+  for (let i = 0; i < 20; i++) {
+    let angle = random(TWO_PI);
+    let r = random(0, 50);
+    clouds.push({
+      x: r * cos(angle),
+      y: r * sin(angle),
+      size: random(10, 20)
+    });
+  }
+  
+  // Create random craters (excluding landing site crater)
+  let surfaceWidth = (width * 10) / SCALE; // Matches surface width in drawMoonSurface
+  for (let i = 0; i < 50; i++) { // Increased to 50 craters (was 20)
+    let craterWidth = random(20, 150); // Max 1.5x landing site crater (100px)
+    craters.push({
+      x: random(-surfaceWidth/2, surfaceWidth/2), // Random x in meters
+      y: random(5, 15),                           // Slightly varied depth
+      w: craterWidth,                             // Width in pixels
+      h: craterWidth * 0.2                        // Height (elliptical, 20% of width)
+    });
+  }
+  
+  // Initialize white noise for thrusters
+  thrusterNoise = new p5.Noise();
+  thrusterNoise.setType('white');
+  thrusterNoise.amp(0);         // Start with volume off
+  thrusterNoise.start();
+}
+
+function draw() {
+  background(0);                // Space background
+  
+  // Draw static stars
+  drawStars();
+  
+  // Draw Earth
+  drawEarth();
+  
+  // Update physics if not landed or crashed
+  if (!landed && !crashed) {
+    updatePhysics();
+  }
+  
+  // Control thruster noise
+  if ((thrustUp || thrustLeft || thrustRight) && fuel > 0) {
+    thrusterNoise.amp(0.1, 0.1);  // Fade in noise (volume 0.1, 0.1s ramp)
+  } else {
+    thrusterNoise.amp(0, 0.1);    // Fade out noise
+  }
+  
+  // Translate to center lander on screen
+  push();
+  translate(width/2 - landerX * SCALE, height - 50);
+  
+  // Draw moon surface and landing site
+  drawMoonSurface();
+  
+  // Draw lander and thrusters
+  drawLander();
+  
+  pop();
+  
+  // Draw cockpit display
+  drawCockpit();
+  
+  // Check landing conditions
+  checkLanding();
+}
+
+function drawStars() {
+  fill(255);
+  noStroke();
+  for (let star of stars) {
+    ellipse(star.x, star.y, 1, 1);
+  }
+}
+
+function drawEarth() {
+  push();
+  translate(width - 150, 150);
+  
+  // Atmosphere glow
+  for (let r = 120; r > 100; r -= 2) {
+    fill(0, 105, 148, map(r, 100, 120, 0, 50));
+    ellipse(0, 0, r, r);
+  }
+  
+  // Base ocean
+  fill(0, 105, 148);
+  ellipse(0, 0, 100, 100);
+  
+  // Clip everything to Earth's circle
+  push();
+  clip(() => ellipse(0, 0, 100, 100));
+  
+  // Green landmasses
+  fill(34, 139, 34);
+  noStroke();
+  // North America-ish
+  beginShape();
+  vertex(-20, -30);
+  vertex(0, -40);
+  vertex(10, -20);
+  vertex(0, 0);
+  vertex(-20, -10);
+  endShape(CLOSE);
+  
+  // Africa-ish
+  beginShape();
+  vertex(10, 0);
+  vertex(30, 10);
+  vertex(20, 30);
+  vertex(0, 20);
+  endShape(CLOSE);
+  
+  // Australia-ish
+  beginShape();
+  vertex(30, 30);
+  vertex(40, 40);
+  vertex(30, 50);
+  vertex(20, 40);
+  endShape(CLOSE);
+  
+  // Clouds
+  fill(255, 255, 255, 200);
+  for (let cloud of clouds) {
+    ellipse(cloud.x, cloud.y, cloud.size, cloud.size * 0.7);
+  }
+  
+  pop(); // End clipping
+  
+  pop();
+}
+
+function updatePhysics() {
+  velY -= GRAVITY * 0.016;
+  if (thrustUp && fuel > 0) {
+    velY += THRUST_ACCEL * 0.016;
+    fuel -= 2;
+  }
+  if (thrustLeft && fuel > 0) {
+    velX -= THRUST_ACCEL * 0.016;
+    fuel -= 1;
+  }
+  if (thrustRight && fuel > 0) {
+    velX += THRUST_ACCEL * 0.016;
+    fuel -= 1;
+  }
+  landerX += velX * 0.016;
+  landerY += velY * 0.016;
+}
+
+function drawMoonSurface() {
+  fill(150);
+  noStroke();
+  let surfaceWidth = (width * 10) / SCALE; // Wide surface in meters
+  rect(landerX - surfaceWidth/2, 0, surfaceWidth, 50);
+  
+  // Draw random craters
+  fill(120);
+  for (let crater of craters) {
+    ellipse(crater.x * SCALE, crater.y, crater.w, crater.h);
+  }
+  
+  // Draw landing site crater (fixed position)
+  ellipse(0, 10, 100, 20);
+  fill(180);
+  rect(-10, 0, 20, 5);     // Landing pad
+}
+
+function drawLander() {
+  push();
+  translate(landerX * SCALE, -landerY * SCALE);
+  
+  // Thrusters
+  if (thrustUp && fuel > 0) {
+    fill(255, 100, 0);
+    triangle(-5, 0, 5, 0, 0, 15);
+  }
+  if (thrustLeft && fuel > 0) {
+    fill(255, 100, 0);
+    triangle(LANDER_WIDTH/2, -LANDER_HEIGHT/2,
+             LANDER_WIDTH/2, -LANDER_HEIGHT/2 + 10,
+             LANDER_WIDTH/2 + 10, -LANDER_HEIGHT/2 + 5);
+  }
+  if (thrustRight && fuel > 0) {
+    fill(255, 100, 0);
+    triangle(-LANDER_WIDTH/2, -LANDER_HEIGHT/2,
+             -LANDER_WIDTH/2, -LANDER_HEIGHT/2 + 10,
+             -LANDER_WIDTH/2 - 10, -LANDER_HEIGHT/2 + 5);
+  }
+  
+  // Lander body
+  fill(200);
+  rect(-LANDER_WIDTH/2, -LANDER_HEIGHT, LANDER_WIDTH, LANDER_HEIGHT);
+  
+  // Landing legs
+  stroke(150);
+  strokeWeight(2);
+  line(-LANDER_WIDTH/2 + 2, 0, -LANDER_WIDTH/2 - 5, 5);  // Left leg
+  line(LANDER_WIDTH/2 - 2, 0, LANDER_WIDTH/2 + 5, 5);    // Right leg
+  
+  // Window
+  noStroke();
+  fill(0, 191, 255);
+  ellipse(0, -LANDER_HEIGHT/2 - 5, 8, 8);
+  
+  // SpaceX logo (curved X)
+  stroke(255);
+  strokeWeight(1);
+  noFill();
+  beginShape();
+  curveVertex(-5, -LANDER_HEIGHT/2 + 10);
+  curveVertex(-5, -LANDER_HEIGHT/2 + 10);
+  curveVertex(-2, -LANDER_HEIGHT/2 + 5);
+  curveVertex(5, -LANDER_HEIGHT/2 + 10);
+  curveVertex(5, -LANDER_HEIGHT/2 + 10);
+  endShape();
+  beginShape();
+  curveVertex(5, -LANDER_HEIGHT/2 + 10);
+  curveVertex(5, -LANDER_HEIGHT/2 + 10);
+  curveVertex(2, -LANDER_HEIGHT/2 + 5);
+  curveVertex(-5, -LANDER_HEIGHT/2 + 10);
+  curveVertex(-5, -LANDER_HEIGHT/2 + 10);
+  endShape();
+  
+  noStroke();
+  
+  pop();
+}
+
+function drawCockpit() {
+  fill(0, 100);
+  rect(0, 0, width, 100);
+  
+  fill(255);
+  textSize(16);
+  text(`Altitude: ${max(0, round(landerY))} m`, 10, 20);
+  text(`Fuel: ${max(0, round(fuel))} units`, 10, 40);
+  text(`Vert Speed: ${round(velY * 10) / 10} m/s`, 10, 60);
+  text(`Horiz Speed: ${round(velX * 10) / 10} m/s`, 10, 80);
+  text(`Dist to Pad: ${round(abs(landerX))} m`, 200, 20);
+  
+  if (landed) {
+    text("LANDED SUCCESSFULLY!", width/2 - 80, 50);
+  } else if (crashed) {
+    text("CRASHED!", width/2 - 40, 50);
+  }
+}
+
+function checkLanding() {
+  if (landerY <= 0) {
+    if (abs(landerX) < 10 && abs(velY) < 2 && abs(velX) < 2) {
+      landed = true;
+    } else {
+      crashed = true;
+    }
+    velX = 0;
+    velY = 0;
+    landerY = 0;
+  }
+}
+
+function keyPressed() {
+  if (keyCode === UP_ARROW) thrustUp = true;
+  if (keyCode === LEFT_ARROW) thrustLeft = true;
+  if (keyCode === RIGHT_ARROW) thrustRight = true;
+}
+
+function keyReleased() {
+  if (keyCode === UP_ARROW) thrustUp = false;
+  if (keyCode === LEFT_ARROW) thrustLeft = false;
+  if (keyCode === RIGHT_ARROW) thrustRight = false;
+}

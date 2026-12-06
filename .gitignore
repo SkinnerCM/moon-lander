@@ -1,0 +1,5 @@
+# Mission Control task files. Not part of the game.
+.mc_task.md
+.mc_task/
+.mc-worktrees/
+.agent_configs/
