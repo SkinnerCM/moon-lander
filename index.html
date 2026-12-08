@@ -99,13 +99,13 @@
     }
     #thrust-pad {
       display: flex;
+      flex-direction: column;
       position: absolute;
-      top: 6px;
-      left: 0;
-      right: 0;
+      top: 108px;
+      left: 8px;
       z-index: 5;
-      justify-content: center;
-      align-items: center;
+      justify-content: flex-start;
+      align-items: flex-start;
       gap: 8px;
       padding: 0;
       pointer-events: none;
@@ -155,9 +155,9 @@
   </div>
   <div id="game">
     <div id="thrust-pad" hidden>
-      <button type="button" data-thrust="left" aria-label="Left thruster">Left</button>
-      <button type="button" data-thrust="up" aria-label="Up thruster">Up</button>
       <button type="button" data-thrust="right" aria-label="Right thruster">Right</button>
+      <button type="button" data-thrust="up" aria-label="Up thruster">Up</button>
+      <button type="button" data-thrust="left" aria-label="Left thruster">Left</button>
     </div>
   </div>
   <script src="lib/p5.min.js"></script>
