@@ -86,6 +86,7 @@
       color: #d5d8e0;
     }
     #game {
+      position: relative;
       width: 100%;
       flex: 1 1 auto;
       min-height: 0;
@@ -98,15 +99,15 @@
     }
     #thrust-pad {
       display: flex;
-      position: fixed;
+      position: absolute;
+      top: 6px;
       left: 0;
       right: 0;
-      bottom: 0;
       z-index: 5;
-      justify-content: space-between;
-      align-items: flex-end;
-      gap: 12px;
-      padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+      justify-content: center;
+      align-items: center;
+      gap: 8px;
+      padding: 0;
       pointer-events: none;
     }
     #thrust-pad[hidden] { display: none; }
@@ -115,14 +116,15 @@
       touch-action: none;
       user-select: none;
       -webkit-user-select: none;
-      width: min(96px, 28vw);
-      height: min(84px, 22vw);
-      border-radius: 16px;
+      width: 56px;
+      height: 40px;
+      padding: 0;
+      border-radius: 10px;
       background: rgba(26, 30, 42, 0.88);
-      font-size: 18px;
+      font-size: 13px;
       font-weight: 600;
+      line-height: 1;
     }
-    #thrust-pad [data-thrust="up"] { margin-bottom: 28px; }
     #thrust-pad button.held {
       border-color: #ffb25a;
       background: rgba(92, 48, 16, 0.92);
@@ -151,11 +153,12 @@
     </div>
     <p class="source-link"><a href="https://github.com/SkinnerCM/moon-lander" target="_blank" rel="noopener noreferrer">View source on GitHub</a></p>
   </div>
-  <div id="game"></div>
-  <div id="thrust-pad" hidden>
-    <button type="button" data-thrust="left" aria-label="Left thruster">Left</button>
-    <button type="button" data-thrust="up" aria-label="Up thruster">Up</button>
-    <button type="button" data-thrust="right" aria-label="Right thruster">Right</button>
+  <div id="game">
+    <div id="thrust-pad" hidden>
+      <button type="button" data-thrust="left" aria-label="Left thruster">Left</button>
+      <button type="button" data-thrust="up" aria-label="Up thruster">Up</button>
+      <button type="button" data-thrust="right" aria-label="Right thruster">Right</button>
+    </div>
   </div>
   <script src="lib/p5.min.js"></script>
   <script src="sketch.js"></script>

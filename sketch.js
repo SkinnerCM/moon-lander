@@ -767,9 +767,9 @@ function bindThrustPad() {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       thrustPointers[which].add(e.pointerId);
       syncTouchThrust(which, btn);
+      pokeAudio();
       try { btn.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
       e.preventDefault();
-      pokeAudio();
     };
     const release = (e) => {
       thrustPointers[which].delete(e.pointerId);
@@ -890,21 +890,43 @@ function initThrusterNoise() {
     gain.gain.value = 0;
     source.connect(gain);
     gain.connect(ctx.destination);
-    source.start();
+    // A source started while the context is suspended stays silent on phones
+    // even after resume. Start it only once the context is running.
     let sounding = false;
+    let started = false;
+    function ensureStarted() {
+      if (started || ctx.state !== "running") return;
+      try {
+        source.start();
+        started = true;
+      } catch (err) {
+        // Stay unstarted so the next tap can try again.
+      }
+    }
     thrusterNoise = {
       source,
+      ensureStarted,
       amp(value, ramp) {
+        ensureStarted();
         const next = value > 0;
+        if (ctx.state !== "running" || !started) {
+          sounding = false;
+          return;
+        }
         if (next === sounding) return;
         sounding = next;
         const now = ctx.currentTime;
         const dur = typeof ramp === "number" ? ramp : 0.02;
-        gain.gain.cancelScheduledValues(now);
-        gain.gain.setValueAtTime(gain.gain.value, now);
-        gain.gain.linearRampToValueAtTime(next ? value : 0, now + dur);
+        try {
+          gain.gain.cancelScheduledValues(now);
+          gain.gain.setValueAtTime(gain.gain.value, now);
+          gain.gain.linearRampToValueAtTime(next ? value : 0, now + dur);
+        } catch (err) {
+          gain.gain.value = next ? value : 0;
+        }
       }
     };
+    ensureStarted();
   } catch (err) {
     thrusterNoise = null;
   }
@@ -939,6 +961,20 @@ function tryStartMusic() {
 function pokeAudio() {
   resumeAudio();
   initThrusterNoise();
+  if (thrusterNoise && thrusterNoise.ensureStarted) thrusterNoise.ensureStarted();
+  try {
+    const ctx = getAudioContext();
+    if (ctx.state === "suspended") {
+      const pending = ctx.resume();
+      if (pending && pending.then) {
+        pending.then(() => {
+          if (thrusterNoise && thrusterNoise.ensureStarted) thrusterNoise.ensureStarted();
+        }).catch(() => {});
+      }
+    }
+  } catch (err) {
+    // The gesture still tried. The next frame retries once the context runs.
+  }
   tryStartMusic();
 }
 
