@@ -24,6 +24,8 @@ let musicEl = null;
 let musicStarted = false;
 let musicMuted = false;
 let inputBound = false;
+let physicsCarryMs = 0;
+let physicsLastMs = 0;
 
 const heldKeys = new Set();
 const touchThrust = { up: false, left: false, right: false };
@@ -101,6 +103,7 @@ function placeCraft() {
   clearTouchThrust();
   flightSeconds = 0;
   maxPastPad = 0;
+  resetPhysicsClock();
 }
 
 function windowResized() {
@@ -139,7 +142,8 @@ function draw() {
   drawEarth();
   updateInput();
 
-  if (phase === "flying") updatePhysics();
+  if (phase === "flying") stepPhysics();
+  else resetPhysicsClock();
 
   if (thrusterNoise) {
     const thrusting = phase === "flying" &&
@@ -256,6 +260,34 @@ function drawEarth() {
   strokeWeight(1.5);
   circle(0, 0, 100);
   pop();
+}
+
+const PHYSICS_STEP_MS = 1000 / 60;
+const PHYSICS_STEP_CAP = 6;
+
+function resetPhysicsClock() {
+  physicsCarryMs = 0;
+  physicsLastMs = 0;
+}
+
+// One physics step per 1/60 second of real time. A phone that draws fewer
+// frames would otherwise drift and thrust more slowly than a computer.
+function stepPhysics() {
+  const now = performance.now();
+  if (!physicsLastMs) {
+    physicsLastMs = now;
+    return;
+  }
+  let elapsed = now - physicsLastMs;
+  physicsLastMs = now;
+  if (elapsed > 100) elapsed = 100;
+  physicsCarryMs += elapsed;
+  let steps = 0;
+  while (physicsCarryMs >= PHYSICS_STEP_MS && steps < PHYSICS_STEP_CAP) {
+    updatePhysics();
+    physicsCarryMs -= PHYSICS_STEP_MS;
+    steps += 1;
+  }
 }
 
 function updatePhysics() {
@@ -811,6 +843,12 @@ function bindInput() {
   });
   const game = document.getElementById("game");
   if (game) game.addEventListener("pointerdown", pokeAudio);
+  const blockGesture = (e) => {
+    if (e.cancelable) e.preventDefault();
+  };
+  document.addEventListener("touchmove", blockGesture, { passive: false, capture: true });
+  document.addEventListener("selectstart", blockGesture, true);
+  document.addEventListener("gesturestart", blockGesture, { capture: true });
   if (touchControls) {
     const how = document.getElementById("how-to-play");
     if (how) {
