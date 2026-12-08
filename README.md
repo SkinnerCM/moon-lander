@@ -1,6 +1,6 @@
 # Moonlander
 
-![The lander descending toward the moon, with Earth in the sky](public/images/moon_lander.png)
+![The lander descending toward the moon, with Earth in the sky](public/images/lander.gif)
 
 A lunar-lander game in the browser, designed by Colin M. Skinner, PhD and Grok Build. Nothing to install.
 
