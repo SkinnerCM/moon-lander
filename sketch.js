@@ -26,6 +26,9 @@ let musicMuted = false;
 let inputBound = false;
 
 const heldKeys = new Set();
+const touchThrust = { up: false, left: false, right: false };
+const thrustPointers = { up: new Set(), left: new Set(), right: new Set() };
+const touchControls = usesTouchControls();
 
 const GRAVITY = 1.62;
 const THRUST_ACCEL = 5;
@@ -95,6 +98,7 @@ function placeCraft() {
   thrustLeft = false;
   thrustRight = false;
   heldKeys.clear();
+  clearTouchThrust();
   flightSeconds = 0;
   maxPastPad = 0;
 }
@@ -712,9 +716,77 @@ function checkLanding() {
 // keyIsDown can stay true if a keyup is lost after a long hold. The native
 // set is cleared on keyup and when the window blurs, so both must agree.
 function updateInput() {
-  thrustUp = heldKeys.has("ArrowUp") && keyIsDown(UP_ARROW);
-  thrustLeft = heldKeys.has("ArrowLeft") && keyIsDown(LEFT_ARROW);
-  thrustRight = heldKeys.has("ArrowRight") && keyIsDown(RIGHT_ARROW);
+  thrustUp = (heldKeys.has("ArrowUp") && keyIsDown(UP_ARROW)) || touchThrust.up;
+  thrustLeft = (heldKeys.has("ArrowLeft") && keyIsDown(LEFT_ARROW)) || touchThrust.left;
+  thrustRight = (heldKeys.has("ArrowRight") && keyIsDown(RIGHT_ARROW)) || touchThrust.right;
+}
+
+// Phones and tablets are the target. A touchscreen laptop still reports a fine
+// pointer when a mouse or trackpad is the main input, so it keeps the arrow keys.
+// iPadOS reports itself as a Mac, same check as install.js.
+function usesTouchControls() {
+  let coarse = false;
+  try {
+    coarse = window.matchMedia("(hover: none) and (pointer: coarse)").matches;
+  } catch (err) {
+    coarse = false;
+  }
+  const points = navigator.maxTouchPoints || 0;
+  const iPadOs = navigator.platform === "MacIntel" && points > 1;
+  const ua = navigator.userAgent || "";
+  const handheld = /iPhone|iPad|iPod|Android/i.test(ua) && points > 0;
+  return coarse || iPadOs || handheld;
+}
+
+function clearTouchThrust() {
+  touchThrust.up = false;
+  touchThrust.left = false;
+  touchThrust.right = false;
+  thrustPointers.up.clear();
+  thrustPointers.left.clear();
+  thrustPointers.right.clear();
+  document.querySelectorAll("#thrust-pad button.held").forEach((btn) => {
+    btn.classList.remove("held");
+  });
+}
+
+function syncTouchThrust(which, btn) {
+  const down = thrustPointers[which].size > 0;
+  touchThrust[which] = down;
+  btn.classList.toggle("held", down);
+}
+
+function bindThrustPad() {
+  const pad = document.getElementById("thrust-pad");
+  if (!pad) return;
+  pad.addEventListener("contextmenu", (e) => e.preventDefault());
+  pad.querySelectorAll("[data-thrust]").forEach((btn) => {
+    const which = btn.dataset.thrust;
+    if (!thrustPointers[which]) return;
+    const press = (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      thrustPointers[which].add(e.pointerId);
+      syncTouchThrust(which, btn);
+      try { btn.setPointerCapture(e.pointerId); } catch (err) { /* already gone */ }
+      e.preventDefault();
+      pokeAudio();
+    };
+    const release = (e) => {
+      thrustPointers[which].delete(e.pointerId);
+      syncTouchThrust(which, btn);
+    };
+    btn.addEventListener("pointerdown", press);
+    btn.addEventListener("pointerup", release);
+    btn.addEventListener("pointercancel", release);
+  });
+}
+
+function refreshThrustPad() {
+  const pad = document.getElementById("thrust-pad");
+  if (!pad) return;
+  const show = touchControls && phase === "flying";
+  pad.hidden = !show;
+  if (!show) clearTouchThrust();
 }
 
 function bindInput() {
@@ -739,6 +811,16 @@ function bindInput() {
   });
   const game = document.getElementById("game");
   if (game) game.addEventListener("pointerdown", pokeAudio);
+  if (touchControls) {
+    const how = document.getElementById("how-to-play");
+    if (how) {
+      how.textContent = how.textContent.replace(
+        "Arrow keys thrust.",
+        "Hold Left, Up, and Right to thrust."
+      );
+    }
+    bindThrustPad();
+  }
 }
 
 function onPhysKeyDown(e) {
@@ -762,6 +844,7 @@ function onPhysKeyUp(e) {
 
 function clearHeldKeys() {
   heldKeys.clear();
+  clearTouchThrust();
 }
 
 let audioCtx = null;
@@ -944,6 +1027,7 @@ function drawScoreboard() {
 function refreshSetupPanel() {
   const panel = document.getElementById("setup-panel");
   if (panel) panel.hidden = phase !== "menu";
+  refreshThrustPad();
 }
 
 function refreshAgainButton() {
